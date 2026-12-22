@@ -20,6 +20,7 @@
 
 #include <memory>
 #include <QMainWindow>
+#include <QStackedWidget>
 #include <QFile>
 #include <f1x/openauto/autoapp/Configuration/IConfiguration.hpp>
 
@@ -168,6 +169,7 @@ private slots:
 
 private:
     Ui::MainWindow* ui_;
+    QStackedWidget* menuStack_ = nullptr;
     configuration::IConfiguration::Pointer configuration_;
 
     QString brightnessFilename = "/sys/class/backlight/rpi_backlight/brightness";
