@@ -19,6 +19,8 @@
 #include <QApplication>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QWindow>
+#include <cstdlib>
 #include <mutex>
 #include <f1x/openauto/autoapp/Projection/QtVideoOutput.hpp>
 #include <f1x/openauto/Common/Log.hpp>
@@ -79,23 +81,23 @@ void QtVideoOutput::stop()
 
 void QtVideoOutput::write(uint64_t, const aasdk::common::DataConstBuffer& buffer)
 {
-    std::lock_guard<std::mutex> lock(writeMutex_);
-    
-    // Skip writes if player is not ready or was stopped
-    if (!playerReady_) {
-        return;
+    {
+        std::lock_guard<std::mutex> lock(writeMutex_);
+
+        // Skip writes if player is not ready or was stopped.
+        if (!playerReady_) {
+            return;
+        }
+
+        bytesWritten_ += buffer.size;
+        if (!initialBufferingDone_ && bytesWritten_ >= INITIAL_BUFFER_SIZE) {
+            initialBufferingDone_ = true;
+            OPENAUTO_LOG(info) << "[QtVideoOutput] Initial buffering complete (" << bytesWritten_ << " bytes written)";
+        }
     }
-    
+
     // Write data to buffer - the SequentialBuffer will handle the buffering
     videoBuffer_.write(reinterpret_cast<const char*>(buffer.cdata), buffer.size);
-    bytesWritten_ += buffer.size;
-    
-    // Log initial buffering milestone
-    if (!initialBufferingDone_ && bytesWritten_ >= INITIAL_BUFFER_SIZE)
-    {
-        initialBufferingDone_ = true;
-        OPENAUTO_LOG(info) << "[QtVideoOutput] Initial buffering complete (" << bytesWritten_ << " bytes written)";
-    }
 }
 
 void QtVideoOutput::onStartPlayback()
@@ -109,8 +111,21 @@ void QtVideoOutput::onStartPlayback()
     
     // Get the physical screen geometry and set widget to exactly match it
     QScreen *screen = QGuiApplication::primaryScreen();
+    const char *requestedScreenName = std::getenv("OPENAUTO_DISPLAY");
+    if (requestedScreenName != nullptr && requestedScreenName[0] != '\0') {
+        for (QScreen *candidate : QGuiApplication::screens()) {
+            if (candidate->name() == QString::fromLocal8Bit(requestedScreenName)) {
+                screen = candidate;
+                break;
+            }
+        }
+    }
     if (screen != nullptr) {
         QRect screenGeometry = screen->geometry();
+        videoWidget_->winId();
+        if (videoWidget_->windowHandle() != nullptr) {
+            videoWidget_->windowHandle()->setScreen(screen);
+        }
         videoWidget_->setGeometry(screenGeometry);
         OPENAUTO_LOG(info) << "[QtVideoOutput] Set video widget geometry to: " 
                            << screenGeometry.width() << "x" << screenGeometry.height()
@@ -152,7 +167,9 @@ void QtVideoOutput::cleanupPlayer()
     if (mediaPlayer_) {
         OPENAUTO_LOG(debug) << "[QtVideoOutput] Stopping media player";
         mediaPlayer_->stop();
+        OPENAUTO_LOG(debug) << "[QtVideoOutput] Media player stopped";
         mediaPlayer_->setMedia(QMediaContent());
+        OPENAUTO_LOG(debug) << "[QtVideoOutput] Media source cleared";
     }
     
     // Hide video widget
@@ -165,12 +182,14 @@ void QtVideoOutput::cleanupPlayer()
 void QtVideoOutput::onStopPlayback()
 {
     OPENAUTO_LOG(info) << "[QtVideoOutput] onStopPlayback()";
-    
-    std::lock_guard<std::mutex> lock(writeMutex_);
-    playerReady_ = false;
-    initialBufferingDone_ = false;
-    bytesWritten_ = 0;
-    
+
+    {
+        std::lock_guard<std::mutex> lock(writeMutex_);
+        playerReady_ = false;
+        initialBufferingDone_ = false;
+        bytesWritten_ = 0;
+    }
+
     cleanupPlayer();
     
     OPENAUTO_LOG(info) << "[QtVideoOutput] onStopPlayback() complete";

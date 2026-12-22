@@ -31,7 +31,8 @@ namespace f1x::openauto::autoapp {
       : ioService_(ioService), usbWrapper_(usbWrapper), tcpWrapper_(tcpWrapper), strand_(ioService_),
         androidAutoEntityFactory_(androidAutoEntityFactory), usbHub_(std::move(usbHub)),
         connectedAccessoriesEnumerator_(std::move(connectedAccessoriesEnumerator)),
-        acceptor_(ioService, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v4(), 5000)), isStopped_(false) {
+        acceptor_(ioService, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v4(), 5000)),
+        isStopped_(false), waitingForDevice_(false), serverSocketAccepting_(false) {
 
   }
 
@@ -56,6 +57,7 @@ namespace f1x::openauto::autoapp {
   void App::start(aasdk::tcp::ITCPEndpoint::SocketPointer socket) {
     strand_.dispatch([this, self = this->shared_from_this(), socket = std::move(socket)]() mutable {
       OPENAUTO_LOG(info) << "Start from socket";
+      waitingForDevice_ = false;
       if (androidAutoEntity_ != nullptr) {
 //            tcpWrapper_.close(*socket);
 //            OPENAUTO_LOG(warning) << "[App] android auto entity is still running.";
@@ -92,6 +94,7 @@ namespace f1x::openauto::autoapp {
   void App::stop() {
     strand_.dispatch([this, self = this->shared_from_this()]() {
       isStopped_ = true;
+      waitingForDevice_ = false;
       try {
         connectedAccessoriesEnumerator_->cancel();
       } catch (...) {
@@ -121,6 +124,7 @@ namespace f1x::openauto::autoapp {
 
   void App::aoapDeviceHandler(aasdk::usb::DeviceHandle deviceHandle) {
     OPENAUTO_LOG(info) << "[App] Device connected.";
+    waitingForDevice_ = false;
 
     if (androidAutoEntity_ != nullptr) {
       OPENAUTO_LOG(warning) << "[App] android auto entity is still running.";
@@ -161,6 +165,11 @@ namespace f1x::openauto::autoapp {
   }
 
   void App::waitForDevice() {
+    if (isStopped_ || waitingForDevice_) {
+      return;
+    }
+
+    waitingForDevice_ = true;
     OPENAUTO_LOG(info) << "[App] Waiting for device...";
 
     auto promise = aasdk::usb::IUSBHub::Promise::defer(strand_);
@@ -172,12 +181,19 @@ namespace f1x::openauto::autoapp {
 
   void App::startServerSocket() {
     strand_.dispatch([this, self = this->shared_from_this()]() {
+      if (serverSocketAccepting_) {
+        return;
+      }
+
+      serverSocketAccepting_ = true;
       OPENAUTO_LOG(info) << "startServerSocket() - Listening for WIFI Clients on Port 5000";
       auto socket = std::make_shared<boost::asio::ip::tcp::socket>(ioService_);
-      acceptor_.async_accept(
-          *socket,
-          std::bind(&App::handleNewClient, this, socket, std::placeholders::_1)
-      );
+      acceptor_.async_accept(*socket, [this, self, socket](const boost::system::error_code &error) {
+        strand_.dispatch([this, self, socket, error]() {
+          serverSocketAccepting_ = false;
+          this->handleNewClient(socket, error);
+        });
+      });
     });
   }
 
@@ -209,28 +225,22 @@ namespace f1x::openauto::autoapp {
 
   void App::onAndroidAutoQuit() {
     strand_.dispatch([this, self = this->shared_from_this()]() {
-      OPENAUTO_LOG(info) << "[App] onAndroidAutoQuit()";
-
-      //acceptor_.close();
-
-      if (androidAutoEntity_ != nullptr) {
-        try {
-          androidAutoEntity_->stop();
-        } catch (...) {
-          OPENAUTO_LOG(error) << "[App] onAndroidAutoQuit: exception caused by androidAutoEntity_->stop();";
-        }
-        try {
-          androidAutoEntity_.reset();
-        } catch (...) {
-          OPENAUTO_LOG(error) << "[App] onAndroidAutoQuit: exception caused by androidAutoEntity_.reset();";
-        }
+      if (isStopped_ || waitingForDevice_) {
+        OPENAUTO_LOG(debug) << "[App] Ignoring duplicate Android Auto disconnect.";
+        return;
       }
 
-      if (!isStopped_) {
+      OPENAUTO_LOG(info) << "[App] Android Auto session ended; waiting for reconnect.";
+
+      auto endedEntity = std::move(androidAutoEntity_);
+      this->waitForDevice();
+      OPENAUTO_LOG(info) << "[App] USB reconnect listener armed.";
+
+      if (endedEntity != nullptr) {
         try {
-          this->waitForDevice();
+          endedEntity->stop();
         } catch (...) {
-          OPENAUTO_LOG(error) << "[App] onAndroidAutoQuit: exception caused by this->waitForDevice();";
+          OPENAUTO_LOG(error) << "[App] onAndroidAutoQuit: exception caused by androidAutoEntity_->stop();";
         }
       }
     });
