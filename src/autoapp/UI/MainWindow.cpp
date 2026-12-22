@@ -17,6 +17,8 @@
 */
 
 #include <QApplication>
+#include <QBoxLayout>
+#include <QLayout>
 #include <f1x/openauto/autoapp/UI/MainWindow.hpp>
 #include <QFileInfo>
 #include <QFile>
@@ -86,6 +88,21 @@ MainWindow::MainWindow(configuration::IConfiguration::Pointer configuration, QWi
     this->wallpaperEQFileExists = check_file_exist("wallpaper-eq.png");
 
     ui_->setupUi(this);
+
+    QBoxLayout *centralLayout = qobject_cast<QBoxLayout *>(ui_->centralWidget->layout());
+    const int menuIndex = centralLayout->indexOf(ui_->menuWidget);
+    centralLayout->removeWidget(ui_->menuWidget);
+    centralLayout->removeWidget(ui_->oldmenuWidget);
+    menuStack_ = new QStackedWidget(ui_->centralWidget);
+    menuStack_->setObjectName("menuStack");
+    menuStack_->setFrameShape(QFrame::NoFrame);
+    QPalette menuPalette = menuStack_->palette();
+    menuPalette.setColor(QPalette::Window, Qt::black);
+    menuStack_->setPalette(menuPalette);
+    menuStack_->setAutoFillBackground(true);
+    menuStack_->addWidget(ui_->menuWidget);
+    menuStack_->addWidget(ui_->oldmenuWidget);
+    centralLayout->insertWidget(menuIndex, menuStack_, 1);
     
     // Configure window attributes to prevent ghosting
     this->setAttribute(Qt::WA_OpaquePaintEvent, true);
@@ -430,12 +447,10 @@ MainWindow::MainWindow(configuration::IConfiguration::Pointer configuration, QWi
     // switch to old menu if set in settings
     if (!configuration->oldGUI()) {
         this->oldGUIStyle = false;
-        ui_->menuWidget->show();
-        ui_->oldmenuWidget->hide();
+        menuStack_->setCurrentWidget(ui_->menuWidget);
     } else {
         this->oldGUIStyle = true;
-        ui_->oldmenuWidget->show();
-        ui_->menuWidget->hide();
+        menuStack_->setCurrentWidget(ui_->oldmenuWidget);
     }
 
     // set bg's on startup
@@ -869,22 +884,14 @@ void f1x::openauto::autoapp::ui::MainWindow::cameraControlHide()
 {
     if (this->cameraButtonForce) {
         ui_->cameraWidget->hide();
-        if (!this->oldGUIStyle) {
-            ui_->menuWidget->show();
-        } else {
-            ui_->oldmenuWidget->show();
-        }
+        menuStack_->show();
     }
 }
 
 void f1x::openauto::autoapp::ui::MainWindow::cameraControlShow()
 {
     if (this->cameraButtonForce) {
-        if (!this->oldGUIStyle) {
-            ui_->menuWidget->hide();
-        } else {
-            ui_->oldmenuWidget->hide();
-        }
+        menuStack_->hide();
         ui_->cameraWidget->show();
 
         // check if dashcam is recording
@@ -910,11 +917,7 @@ void f1x::openauto::autoapp::ui::MainWindow::playerShow()
         this->setStyleSheet("QMainWindow { background: url(:/black.png); background-repeat: no-repeat; background-position: center; }");
     }
 
-    if (!this->oldGUIStyle) {
-        ui_->menuWidget->hide();
-    } else {
-        ui_->oldmenuWidget->hide();
-    }
+    menuStack_->hide();
     ui_->mediaWidget->show();
     ui_->VolumeSliderControlPlayer->show();
     ui_->VolumeSliderControl->hide();
@@ -939,11 +942,7 @@ void f1x::openauto::autoapp::ui::MainWindow::playerShow()
 
 void f1x::openauto::autoapp::ui::MainWindow::playerHide()
 {
-    if (!this->oldGUIStyle) {
-        ui_->menuWidget->show();
-    } else {
-        ui_->oldmenuWidget->show();
-    }
+    menuStack_->show();
     ui_->mediaWidget->hide();
     ui_->VolumeSliderControl->show();
     ui_->VolumeSliderControlPlayer->hide();
@@ -987,12 +986,8 @@ void f1x::openauto::autoapp::ui::MainWindow::toggleMuteButton()
 
 void f1x::openauto::autoapp::ui::MainWindow::toggleGUI()
 {
-    // Force update before toggling to clear any stale content
-    this->update();
-    
     if (!this->oldGUIStyle) {
-        ui_->oldmenuWidget->show();
-        ui_->menuWidget->hide();
+        menuStack_->setCurrentWidget(ui_->oldmenuWidget);
         this->oldGUIStyle = true;
         if (!this->NoClock) {
             if (UseBigClock) {
@@ -1005,8 +1000,7 @@ void f1x::openauto::autoapp::ui::MainWindow::toggleGUI()
         }
         MainWindow::on_pushButtonVolume_clicked();
     } else {
-        ui_->menuWidget->show();
-        ui_->oldmenuWidget->hide();
+        menuStack_->setCurrentWidget(ui_->menuWidget);
         this->oldGUIStyle = false;
         if (!this->NoClock) {
             ui_->Digital_clock->show();
@@ -1015,10 +1009,8 @@ void f1x::openauto::autoapp::ui::MainWindow::toggleGUI()
     
     f1x::openauto::autoapp::ui::MainWindow::updateBG();
     f1x::openauto::autoapp::ui::MainWindow::tmpChanged();
-    
-    // Force repaint after UI changes
-    this->update();
-    this->repaint();
+
+    menuStack_->update();
 }
 
 void f1x::openauto::autoapp::ui::MainWindow::updateBG()
@@ -1773,12 +1765,7 @@ void f1x::openauto::autoapp::ui::MainWindow::tmpChanged()
 
     // check if system is in display off mode (tap2wake/screensaver)
     if (std::ifstream("/tmp/screensaver")) {
-        if (ui_->menuWidget->isVisible() == true) {
-            ui_->menuWidget->hide();
-        }
-        if (ui_->oldmenuWidget->isVisible() == true) {
-            ui_->oldmenuWidget->hide();
-        }
+        menuStack_->hide();
         if (ui_->headerWidget->isVisible() == true) {
             ui_->headerWidget->hide();
             CloseAllDialogs();
@@ -1813,8 +1800,7 @@ void f1x::openauto::autoapp::ui::MainWindow::tmpChanged()
         }
         if (ui_->clockOnlyWidget->isVisible() == true) {
             ui_->clockOnlyWidget->hide();
-            toggleGUI();
-            toggleGUI();
+            menuStack_->show();
             updateBG();
         }
     }

@@ -1411,7 +1411,7 @@ border: no-border;</string>
      </widget>
     </item>
     <item>
-     <widget class="QWidget" name="menuWidget" native="true">
+     <widget class="QWidget" name="menuWidget">
       <property name="enabled">
        <bool>true</bool>
       </property>
@@ -1440,7 +1440,7 @@ border: no-border;</string>
        <item row="0" column="0" colspan="2">
         <layout class="QHBoxLayout" name="Layout_Sliderselect">
          <item>
-          <widget class="QWidget" name="AAUSBWidget" native="true">
+          <widget class="QWidget" name="AAUSBWidget">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
              <horstretch>0</horstretch>
@@ -1461,7 +1461,7 @@ border: no-border;</string>
              <number>0</number>
             </property>
             <item>
-             <widget class="QWidget" name="ButtonAndroidAuto" native="true">
+             <widget class="QWidget" name="ButtonAndroidAuto">
               <property name="sizePolicy">
                <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
                 <horstretch>0</horstretch>
@@ -1615,7 +1615,7 @@ USB Device</string>
           </widget>
          </item>
          <item>
-          <widget class="QWidget" name="AAWIFIWidget" native="true">
+          <widget class="QWidget" name="AAWIFIWidget">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
              <horstretch>0</horstretch>
@@ -2119,7 +2119,7 @@ outline: none;</string>
        <item row="2" column="0" colspan="2">
         <layout class="QHBoxLayout" name="horizontalLayout_14">
          <item>
-          <widget class="QWidget" name="horizontalWidgetButtons" native="true">
+          <widget class="QWidget" name="horizontalWidgetButtons">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
              <horstretch>0</horstretch>
@@ -2335,7 +2335,7 @@ outline: none;</string>
           </widget>
          </item>
          <item>
-          <widget class="QWidget" name="horizontalWidgetPower" native="true">
+          <widget class="QWidget" name="horizontalWidgetPower">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
              <horstretch>0</horstretch>
@@ -2454,7 +2454,7 @@ outline: none;</string>
      </widget>
     </item>
     <item>
-     <widget class="QWidget" name="oldmenuWidget" native="true">
+     <widget class="QWidget" name="oldmenuWidget">
       <property name="sizePolicy">
        <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
         <horstretch>0</horstretch>
@@ -2482,7 +2482,7 @@ outline: none;</string>
          <item>
           <layout class="QHBoxLayout" name="horizontalLayout_4">
            <item>
-            <widget class="QWidget" name="buttonWidget" native="true">
+            <widget class="QWidget" name="buttonWidget">
              <property name="sizePolicy">
               <sizepolicy hsizetype="Fixed" vsizetype="Expanding">
                <horstretch>0</horstretch>
@@ -2758,7 +2758,7 @@ outline: none;</string>
             </widget>
            </item>
            <item>
-            <widget class="QWidget" name="exitWidget" native="true">
+            <widget class="QWidget" name="exitWidget">
              <property name="sizePolicy">
               <sizepolicy hsizetype="Fixed" vsizetype="Expanding">
                <horstretch>0</horstretch>
@@ -2947,7 +2947,7 @@ outline: none;</string>
             </widget>
            </item>
            <item>
-            <widget class="QWidget" name="verticalWidget_2" native="true">
+            <widget class="QWidget" name="verticalWidget_2">
              <property name="sizePolicy">
               <sizepolicy hsizetype="Fixed" vsizetype="Expanding">
                <horstretch>0</horstretch>
@@ -2965,7 +2965,7 @@ outline: none;</string>
                <number>10</number>
               </property>
               <item>
-               <widget class="QWidget" name="AAUSBWidget2" native="true">
+               <widget class="QWidget" name="AAUSBWidget2">
                 <property name="sizePolicy">
                  <sizepolicy hsizetype="Fixed" vsizetype="Expanding">
                   <horstretch>0</horstretch>
@@ -3071,7 +3071,7 @@ Device</string>
                </widget>
               </item>
               <item>
-               <widget class="QWidget" name="AAWIFIWidget2" native="true">
+               <widget class="QWidget" name="AAWIFIWidget2">
                 <property name="sizePolicy">
                  <sizepolicy hsizetype="Fixed" vsizetype="Expanding">
                   <horstretch>0</horstretch>
