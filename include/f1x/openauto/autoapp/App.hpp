@@ -66,6 +66,8 @@ private:
     boost::asio::ip::tcp::acceptor acceptor_;
     service::IAndroidAutoEntity::Pointer androidAutoEntity_;
     bool isStopped_;
+    bool waitingForDevice_;
+    bool serverSocketAccepting_;
 
     void startServerSocket();
 

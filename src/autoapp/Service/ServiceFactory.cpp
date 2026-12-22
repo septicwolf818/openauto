@@ -18,6 +18,7 @@
 
 #include <QApplication>
 #include <QScreen>
+#include <cstdlib>
 
 #include <aasdk/Channel/MediaSink/Audio/Channel/MediaAudioChannel.hpp>
 #include <aasdk/Channel/MediaSink/Audio/Channel/SystemAudioChannel.hpp>
@@ -112,6 +113,15 @@ namespace f1x::openauto::autoapp::service {
     }
 
     QScreen *screen = QGuiApplication::primaryScreen();
+    const char *requestedScreenName = std::getenv("OPENAUTO_DISPLAY");
+    if (requestedScreenName != nullptr && requestedScreenName[0] != '\0') {
+      for (QScreen *candidate : QGuiApplication::screens()) {
+        if (candidate->name() == QString::fromLocal8Bit(requestedScreenName)) {
+          screen = candidate;
+          break;
+        }
+      }
+    }
     QRect screenGeometry = screen == nullptr ? QRect(0, 0, 1, 1) : screen->geometry();
     projection::IInputDevice::Pointer inputDevice(
         std::make_shared<projection::InputDevice>(*QApplication::instance(), configuration_,

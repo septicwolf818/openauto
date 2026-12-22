@@ -17,8 +17,16 @@
 */
 
 #include <thread>
+#include <cstdlib>
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QSettings>
 #include <QScreen>
+#include <QWindow>
 #include <QDesktopWidget>
 #include <aasdk/USB/USBHub.hpp>
 #include <aasdk/USB/ConnectedAccessoriesEnumerator.hpp>
@@ -46,7 +54,7 @@ using ThreadPool = std::vector<std::thread>;
 void startUSBWorkers(boost::asio::io_service& ioService, libusb_context* usbContext, ThreadPool& threadPool)
 {
     auto usbWorker = [&ioService, usbContext]() {
-        timeval libusbEventTimeout{180, 0};
+        timeval libusbEventTimeout{1, 0};
 
         while(!ioService.stopped())
         {
@@ -105,16 +113,149 @@ int main(int argc, char* argv[])
     startIOServiceWorkers(ioService, threadPool);
 
     QApplication qApplication(argc, argv);
+    qApplication.setOrganizationName("OpenAuto");
+    qApplication.setApplicationName("Android Auto");
+
+    auto configuration = std::make_shared<autoapp::configuration::Configuration>();
+    QSettings startupSettings(QSettings::IniFormat, QSettings::UserScope, "OpenAuto", "Startup");
+
+    const auto screens = qApplication.screens();
+    for (QScreen *screen : screens) {
+      OPENAUTO_LOG(info) << "[AutoApp] Screen name: " << screen->name().toStdString();
+      OPENAUTO_LOG(info) << "[AutoApp] Screen geometry: " << screen->geometry().width()
+                         << "x" << screen->geometry().height();
+    }
+
+    const char *requestedScreenName = std::getenv("OPENAUTO_DISPLAY");
+    QString preferredDisplay = startupSettings.value("DisplayName").toString();
+    if (preferredDisplay.isEmpty() && requestedScreenName != nullptr) {
+      preferredDisplay = QString::fromLocal8Bit(requestedScreenName);
+    }
+
+    QScreen *initialScreen = QGuiApplication::primaryScreen();
+    for (QScreen *screen : screens) {
+      if (screen->name() == preferredDisplay) {
+        initialScreen = screen;
+        break;
+      }
+    }
+
+    QDialog startupDialog;
+    startupDialog.setWindowTitle("Android Auto startup settings");
+    startupDialog.setWindowFlag(Qt::WindowStaysOnTopHint);
+    auto *startupForm = new QFormLayout(&startupDialog);
+    auto *displayCombo = new QComboBox(&startupDialog);
+    auto *resolutionCombo = new QComboBox(&startupDialog);
+    auto *rememberChoices = new QCheckBox("Remember these choices for next time", &startupDialog);
+    auto *startupButtons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &startupDialog);
+
+    for (int i = 0; i < screens.size(); ++i) {
+      QScreen *screen = screens.at(i);
+      const QRect geometry = screen->geometry();
+      displayCombo->addItem(
+          QString("%1 (%2 x %3)").arg(screen->name()).arg(geometry.width()).arg(geometry.height()), i);
+      if (screen == initialScreen) {
+        displayCombo->setCurrentIndex(i);
+      }
+    }
+    if (screens.isEmpty()) {
+      displayCombo->addItem("Default display", -1);
+    }
+
+    using ResolutionType =
+        aap_protobuf::service::media::sink::message::VideoCodecResolutionType;
+    resolutionCombo->addItem("800 x 480", static_cast<int>(ResolutionType::VIDEO_800x480));
+    resolutionCombo->addItem("1280 x 720", static_cast<int>(ResolutionType::VIDEO_1280x720));
+    resolutionCombo->addItem("1920 x 1080", static_cast<int>(ResolutionType::VIDEO_1920x1080));
+
+    int preferredResolution = static_cast<int>(configuration->getVideoResolution());
+    if (startupSettings.contains("Resolution")) {
+      preferredResolution = startupSettings.value("Resolution").toInt();
+    }
+    const int resolutionIndex = resolutionCombo->findData(preferredResolution);
+    if (resolutionIndex >= 0) {
+      resolutionCombo->setCurrentIndex(resolutionIndex);
+    }
+
+    const bool hasRememberedChoices =
+        startupSettings.contains("DisplayName") || startupSettings.contains("Resolution");
+    rememberChoices->setChecked(!hasRememberedChoices ||
+                                startupSettings.value("RememberChoices", true).toBool());
+
+    startupForm->addRow("Display:", displayCombo);
+    startupForm->addRow("Android Auto resolution:", resolutionCombo);
+    startupForm->addRow(QString(), rememberChoices);
+    startupForm->addRow(startupButtons);
+    QObject::connect(startupButtons, &QDialogButtonBox::accepted,
+                     &startupDialog, &QDialog::accept);
+    QObject::connect(startupButtons, &QDialogButtonBox::rejected,
+                     &startupDialog, &QDialog::reject);
+
+    if (initialScreen != nullptr) {
+      startupDialog.winId();
+      if (startupDialog.windowHandle() != nullptr) {
+        startupDialog.windowHandle()->setScreen(initialScreen);
+      }
+      const QRect bounds = initialScreen->availableGeometry();
+      startupDialog.adjustSize();
+      startupDialog.move(bounds.center() - startupDialog.rect().center());
+    }
+
+    if (startupDialog.exec() != QDialog::Accepted) {
+      ioService.stop();
+      std::for_each(threadPool.begin(), threadPool.end(),
+                    std::bind(&std::thread::join, std::placeholders::_1));
+      libusb_exit(usbContext);
+      return 0;
+    }
+
+    const int selectedScreenIndex = displayCombo->currentData().toInt();
+    QScreen *selectedScreen =
+        selectedScreenIndex >= 0 && selectedScreenIndex < screens.size()
+            ? screens.at(selectedScreenIndex)
+            : QGuiApplication::primaryScreen();
+    if (selectedScreen != nullptr) {
+      qputenv("OPENAUTO_DISPLAY", selectedScreen->name().toLocal8Bit());
+      OPENAUTO_LOG(info) << "[AutoApp] Selected display: "
+                         << selectedScreen->name().toStdString();
+    } else {
+      qunsetenv("OPENAUTO_DISPLAY");
+    }
+
+    const auto selectedResolution =
+        static_cast<ResolutionType>(resolutionCombo->currentData().toInt());
+    configuration->setVideoResolution(selectedResolution);
+    OPENAUTO_LOG(info) << "[AutoApp] Selected Android Auto resolution: "
+                       << aap_protobuf::service::media::sink::message::VideoCodecResolutionType_Name(
+                              selectedResolution);
+
+    if (rememberChoices->isChecked()) {
+      startupSettings.setValue("DisplayName",
+                               selectedScreen == nullptr ? QString() : selectedScreen->name());
+      startupSettings.setValue("Resolution", static_cast<int>(selectedResolution));
+      startupSettings.setValue("RememberChoices", true);
+    } else {
+      startupSettings.remove("DisplayName");
+      startupSettings.remove("Resolution");
+      startupSettings.remove("RememberChoices");
+    }
+    startupSettings.sync();
+
     int width = QApplication::desktop()->width();
     int height = QApplication::desktop()->height();
 
-    for (QScreen *screen : qApplication.screens()) {
-      OPENAUTO_LOG(info) << "[AutoApp] Screen name: " << screen->name().toStdString();
-      OPENAUTO_LOG(info) << "[AutoApp] Screen geometry: " << screen->geometry().width(); // This includes position and size
-      OPENAUTO_LOG(info) << "[AutoApp] Screen physical size: " << screen->physicalSize().width(); // Size in millimeters
-    }
-
     QScreen *primaryScreen = QGuiApplication::primaryScreen();
+    requestedScreenName = std::getenv("OPENAUTO_DISPLAY");
+    if (requestedScreenName != nullptr && requestedScreenName[0] != '\0') {
+      for (QScreen *screen : qApplication.screens()) {
+        if (screen->name() == QString::fromLocal8Bit(requestedScreenName)) {
+          primaryScreen = screen;
+          OPENAUTO_LOG(info) << "[AutoApp] Selecting display: " << requestedScreenName;
+          break;
+        }
+      }
+    }
 
     // Check if a primary screen was found
     if (primaryScreen) {
@@ -130,9 +271,14 @@ int main(int argc, char* argv[])
     OPENAUTO_LOG(info) << "[AutoApp] Display width: " << width;
     OPENAUTO_LOG(info) << "[AutoApp] Display height: " << height;
 
-    auto configuration = std::make_shared<autoapp::configuration::Configuration>();
-
     autoapp::ui::MainWindow mainWindow(configuration);
+    if (primaryScreen != nullptr) {
+      mainWindow.winId();
+      if (mainWindow.windowHandle() != nullptr) {
+        mainWindow.windowHandle()->setScreen(primaryScreen);
+      }
+      mainWindow.setGeometry(primaryScreen->geometry());
+    }
     //mainWindow.setWindowFlags(Qt::WindowStaysOnTopHint);
 
     autoapp::ui::SettingsWindow settingsWindow(configuration);
@@ -303,6 +449,7 @@ int main(int argc, char* argv[])
 
     auto result = qApplication.exec();
 
+    ioService.stop();
     std::for_each(threadPool.begin(), threadPool.end(), std::bind(&std::thread::join, std::placeholders::_1));
 
     libusb_exit(usbContext);
